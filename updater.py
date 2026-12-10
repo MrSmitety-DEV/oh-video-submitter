@@ -8,7 +8,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-APP_VERSION = "1.0.4"
+APP_VERSION = "1.0.5"
 REPO = "MrSmitety-DEV/oh-video-submitter"
 ASSET_NAME = "OH-Video-Submitter.exe"
 EXE_NAME = "OH-Video-Submitter.exe"

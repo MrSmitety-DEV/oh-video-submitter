@@ -590,8 +590,9 @@ class App(ctk.CTk):
             ccv = {}
         reg = str(ccv.get("region", "SEA"))
         region = "region II" if reg.startswith("Ⅱ") else "region I" if reg.startswith("Ⅰ") else "SEA"
-        take = {"discord": ccv.get("discord"), "discord_bot_token": ccv.get("discord_bot_token"),
-                "discord_channel": ccv.get("discord_channel"), "browser": ccv.get("studio_browser"),
+        take = {"discord": ccv.get("discord"), "feed_token": ccv.get("feed_token"),
+                "feed_name": ccv.get("feed_name"), "feed_expires": ccv.get("feed_expires"),
+                "browser": ccv.get("studio_browser"),
                 "rank": ccv.get("rank"), "region": region}
         for k, v in take.items():
             if v and (force or not self.settings.get(k)):
@@ -723,20 +724,26 @@ class App(ctk.CTk):
         self.status.set("ได้ลิงก์ฟอร์มแล้ว")
 
     def form_from_discord(self, then=None, quiet=False):
-        tok, ch = self.settings.get("discord_bot_token", ""), self.settings.get("discord_channel", "")
-        if not tok or not ch:
+        import formfeed
+        st = self.settings
+        if not st.get("feed_token") and not (st.get("discord_bot_token") and st.get("discord_channel")):
             if not quiet:
-                messagebox.showinfo(APP_TITLE, "ยังไม่ได้ตั้งค่าบอท Discord (หน้าตั้งค่า) — หรือกด วางประกาศ แล้ววางข้อความแทน")
+                messagebox.showinfo(APP_TITLE, "ยังไม่ได้ล็อกอิน Discord (ตั้งค่า → Discord) — หรือกด วางประกาศ แล้ววางข้อความแทน")
             if then:
                 then(False)
             return
-        self.status.set("อ่านประกาศจาก Discord…")
-        rank = self.settings.get("rank", "Gold")
+        self.status.set("ดึงประกาศจาก Discord…")
+        rank = st.get("rank", "Gold")
 
         def work():
             try:
-                link, ts = vform.fetch_from_channel(tok, ch, rank)
+                link, ts = formfeed.latest(st, lambda t: vform.find_video_form(t, rank))
                 err = None
+            except formfeed.NeedLogin as ex:
+                for k in ("feed_token", "feed_name", "feed_expires"):
+                    st.pop(k, None)
+                self.after(0, self.remember)
+                link, err = None, f"{ex} — ล็อกอิน Discord ใหม่ในหน้าตั้งค่า"
             except Exception as ex:
                 link, err = None, str(ex)
             self.after(0, lambda: self._got_form(link, err, then, quiet))

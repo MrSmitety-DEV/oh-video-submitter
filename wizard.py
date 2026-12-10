@@ -192,7 +192,7 @@ class SetupWizard(ctk.CTkToplevel):
         self.done[1] = bool(st.get("discord") and st.get("tiktok_user"))
         y = self.app.youtube()
         self.done[2] = bool(y and y.logged_in())
-        self.done[4] = bool(st.get("discord_bot_token") and st.get("discord_channel"))
+        self.done[4] = bool(st.get("feed_token"))
 
     # ------------------------------------------------------------ 0 welcome
     def page_0(self):
@@ -211,7 +211,7 @@ class SetupWizard(ctk.CTkToplevel):
                   "✗ ไม่เจอ Brave / Chrome / Edge — ต้องติดตั้งอย่างใดอย่างหนึ่งเพื่อดึง TikTok และกรอกฟอร์ม",
                   GREEN if found else PINK)
         if self.app.ccv_dir().exists():
-            self.para("✓ เจอ OH CCV Calculator ในเครื่อง — นำเข้าการล็อกอิน Google, บอท Discord, Region "
+            self.para("✓ เจอ OH CCV Calculator ในเครื่อง — นำเข้าการล็อกอิน Google, การล็อกอิน Discord, Region "
                       "และเบราว์เซอร์ที่ล็อกอินไว้ได้เลย", GREEN)
             r = self.row(pady=(6, 0))
             self.imp_b = _btn(r, "นำเข้าการตั้งค่าจาก CCV Calculator", self._import, "teal", width=260)
@@ -409,48 +409,19 @@ class SetupWizard(ctk.CTkToplevel):
         self.v_gk = tk.StringVar(value=self.st.get("game_keywords", vform.DEFAULT_GAME_KEYWORDS))
         _entry(r, self.v_gk).pack(side="left", fill="x", expand=True, padx=8)
 
-        self.label("Discord (ไม่บังคับ)")
-        self.para("ให้โปรแกรมหาลิงก์ฟอร์มจากประกาศเอง: Follow ห้องประกาศของ Once Human เข้าห้องในเซิร์ฟเวอร์ของคุณ "
-                  "แล้วสร้างบอทของคุณเองใส่ไว้ในห้องนั้น (ถ้าใช้กับ CCV Calculator อยู่แล้ว ใช้บอทและห้องเดิมได้) "
-                  "ถ้าไม่ทำ ใช้ปุ่ม วางประกาศ ในหน้าหลักแทนได้")
-        self.v_bot = tk.StringVar(value=self.st.get("discord_bot_token", ""))
-        self.v_ch = tk.StringVar(value=self.st.get("discord_channel", ""))
-        for label, var, show in (("Bot token", self.v_bot, "•"), ("Channel ID", self.v_ch, "")):
-            r = self.row(pady=(4, 0))
-            ctk.CTkLabel(r, text=label, font=F(12), text_color=TEXT, width=90, anchor="w").pack(side="left")
-            _entry(r, var, show=show).pack(side="left", fill="x", expand=True)
-        r = self.row(pady=(6, 0))
-        _btn(r, "ทดสอบ", self._test_discord, width=100).pack(side="left")
-        self.dc_lbl = ctk.CTkLabel(r, text="", font=F(12, "bold"), text_color=MUTED, anchor="w")
-        self.dc_lbl.pack(side="left", padx=10)
+        self.label("Discord")
+        self.para("ล็อกอินด้วยบัญชี Discord ที่อยู่ในเซิร์ฟเวอร์ครีเอเตอร์ไทย ครั้งเดียว "
+                  "แล้วโปรแกรมจะดึงลิงก์ฟอร์มจากประกาศให้เอง (ไม่ล็อกอินก็ได้ ใช้ปุ่ม วางประกาศ ในหน้าหลักแทน)")
+        import feedui
+        rank = self.st.get("rank", "Gold")
+        feedui.DiscordLogin(self.page, self.app, lambda t: vform.find_video_form(t, rank),
+                            "ลิงก์ฟอร์มคลิป").pack(fill="x", padx=14, pady=(6, 0))
 
     def leave_4(self):
         self.st.update(game_filter=self.v_gf.get(),
-                       game_keywords=self.v_gk.get().strip() or vform.DEFAULT_GAME_KEYWORDS,
-                       discord_bot_token=self.v_bot.get().strip(), discord_channel=self.v_ch.get().strip())
-        self.done[4] = True
+                       game_keywords=self.v_gk.get().strip() or vform.DEFAULT_GAME_KEYWORDS)
+        self.done[4] = bool(self.st.get("feed_token"))
         self.save()
-
-    def _test_discord(self):
-        tok, ch = self.v_bot.get().strip(), self.v_ch.get().strip()
-        if not tok or not ch:
-            self.dc_lbl.configure(text="ใส่ Bot token และ Channel ID ก่อน", text_color=PINK)
-            return
-        self.dc_lbl.configure(text="กำลังอ่านห้อง…", text_color=TEAL)
-        rank = self.st.get("rank", "Gold")
-
-        def work():
-            msgs = vform.discord_messages(tok, ch)
-            return len(msgs), next((l for l in (vform.find_video_form(t, rank) for t, _ in msgs) if l), None)
-
-        def done(res):
-            if isinstance(res, Exception):
-                self.dc_lbl.configure(text=f"✗ {str(res)[:80]}", text_color=PINK)
-                return
-            n, link = res
-            self.dc_lbl.configure(text=f"✓ อ่านห้องได้ • เจอลิงก์ฟอร์มคลิปแล้ว" if link else
-                                  f"✓ อ่านห้องได้ ({n} ข้อความ) ยังไม่มีประกาศฟอร์มคลิป", text_color=GREEN)
-        self.bg(work, done)
 
     # ------------------------------------------------------------ 5 autopilot + summary
     def page_5(self):
@@ -478,7 +449,7 @@ class SetupWizard(ctk.CTkToplevel):
                   ("ชื่อช่อง TikTok", bool(st.get("tiktok_user"))),
                   ("เชื่อม YouTube", bool(y and y.logged_in())),
                   ("ทดสอบอ่าน TikTok", bool(self.done.get(3))),
-                  ("บอท Discord (ไม่บังคับ)", bool(st.get("discord_bot_token") and st.get("discord_channel")))]
+                  ("ล็อกอิน Discord (ไม่บังคับ)", bool(st.get("feed_token")))]
         for text, ok in checks:
             self.para(("✓ " if ok else "● ") + text, GREEN if ok else PINK)
         self.label("ใช้งานประจำเดือน")

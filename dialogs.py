@@ -134,19 +134,11 @@ class SettingsDialog(_Dialog):
                   "และ TikTok ไว้ครั้งเดียว ถ้าไม่ล็อกอิน TikTok ก็ยังอ่านหน้าโปรไฟล์ได้ แต่อาจเจอ Captcha บ่อยกว่า")
 
         # ---- Discord
-        self.section("Discord (ดึงลิงก์ฟอร์มจากประกาศ)")
-        self.bot = tk.StringVar(value=st.get("discord_bot_token", ""))
-        self.chan = tk.StringVar(value=st.get("discord_channel", ""))
-        for label, var, show in (("Bot token", self.bot, "•"), ("Channel ID", self.chan, "")):
-            r = self.row()
-            r.pack_configure(pady=(0, 6))
-            ctk.CTkLabel(r, text=label, font=F(12), text_color=TEXT, width=90, anchor="w").pack(side="left")
-            _entry(r, var, show=show).pack(side="left", fill="x", expand=True)
-        r = self.row()
-        self.dc_lbl = ctk.CTkLabel(r, text="ใช้บอทและห้องเดียวกับ CCV Calculator ได้", font=F(11),
-                                   text_color=MUTED, anchor="w")
-        self.dc_lbl.pack(side="left", fill="x", expand=True)
-        _btn(r, "ทดสอบ", self._test_discord, width=90, height=32).pack(side="right")
+        self.section("Discord (ลิงก์ฟอร์มจากประกาศ)")
+        import feedui
+        rank = st.get("rank", "Gold")
+        feedui.DiscordLogin(self.body, app, lambda t: vform.find_video_form(t, rank),
+                            "ลิงก์ฟอร์มคลิป").pack(fill="x", padx=20)
 
         # ---- game filter
         self.section("กรองเฉพาะเกม")
@@ -189,7 +181,6 @@ class SettingsDialog(_Dialog):
         st.update(tiktok_user=self.tt.get().strip().lstrip("@"),
                   browser=self.br_names.get(self.br.get(), "brave"),
                   share_ccv_browser=self.share.get(),
-                  discord_bot_token=self.bot.get().strip(), discord_channel=self.chan.get().strip(),
                   autopilot=self.auto.get(), autopilot_open_form=self.auto_form.get(),
                   check_updates=self.upd.get(), game_filter=self.gf.get(),
                   game_keywords=self.gk.get().strip() or vform.DEFAULT_GAME_KEYWORDS)
@@ -254,27 +245,6 @@ class SettingsDialog(_Dialog):
     def _browser_login(self):
         self._save()
         self.app.browser_login()
-
-    def _test_discord(self):
-        self._save()
-        tok, ch = self.bot.get().strip(), self.chan.get().strip()
-        if not tok or not ch:
-            self.dc_lbl.configure(text="ใส่ Bot token และ Channel ID ก่อน", text_color=RED)
-            return
-        self.dc_lbl.configure(text="กำลังอ่านห้อง…", text_color=TEAL)
-        rank = self.app.settings.get("rank", "Gold")
-
-        def work():
-            try:
-                msgs = vform.discord_messages(tok, ch)
-                link = next((vform.find_video_form(t, rank) for t, _ in msgs
-                             if vform.find_video_form(t, rank)), None)
-                text = (f"อ่านห้องได้ ✓  เจอลิงก์ฟอร์มคลิป: {link[:45]}…" if link else
-                        f"อ่านห้องได้ ✓ ({len(msgs)} ข้อความ) แต่ยังไม่เจอลิงก์ฟอร์มคลิป")
-                self.after(0, lambda: self.dc_lbl.configure(text=text, text_color=GREEN))
-            except Exception as e:
-                self.after(0, lambda: self.dc_lbl.configure(text=str(e)[:80], text_color=RED))
-        threading.Thread(target=work, daemon=True).start()
 
 
 # ---------------------------------------------------------------- update
