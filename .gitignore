@@ -1,0 +1,8 @@
+__pycache__/
+build/
+dist/
+*.spec
+client_secret*.json
+*_token.json
+settings.json
+rounds/

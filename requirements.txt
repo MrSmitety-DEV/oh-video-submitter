@@ -1,0 +1,6 @@
+customtkinter>=5.2
+Pillow
+google-api-python-client
+google-auth-oauthlib
+websocket-client
+tzdata
