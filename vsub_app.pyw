@@ -150,6 +150,7 @@ class App(ctk.CTk):
         self.load_round()
         self.status.set("นำเข้าการตั้งค่าจาก OH CCV Calculator แล้ว — เช็คชื่อช่อง TikTok ในหน้าตั้งค่า"
                         if imported else "พร้อม • กด ดึงคลิปทั้งหมด เพื่อเริ่ม")
+        threading.Thread(target=updater.clean_old_temp, args=("assets/vsub.ico",), daemon=True).start()
         if self.settings.get("check_updates", True):
             self.after(2500, self.check_updates)
         self.after(5000, self._auto_tick)

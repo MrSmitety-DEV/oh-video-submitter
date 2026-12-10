@@ -8,7 +8,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.2"
 REPO = "MrSmitety-DEV/oh-video-submitter"
 ASSET_NAME = "OH-Video-Submitter.exe"
 EXE_NAME = "OH-Video-Submitter.exe"
@@ -64,13 +64,22 @@ def apply_and_restart(new_exe):
     """Wait for this program to close, replace the running .exe with the new one,
     then start it again. Settings live in AppData, so nothing else changes."""
     current = Path(sys.executable).resolve()
-    bat = Path(tempfile.gettempdir()) / "vsub_apply_update.bat"
+    tmp = Path(tempfile.gettempdir())
+    bat = tmp / "vsub_apply_update.bat"
+    # A one-file .exe runs as two processes: a small launcher and Python itself.
+    # Wait for both, so the launcher has finished deleting its temp folder (_MEI…)
+    # before the file is replaced and the new copy starts.
+    pids = [os.getpid()] + ([os.getppid()] if is_frozen() else [])
+    wait = "".join(
+        f":wait{i}\r\n"
+        f'tasklist /FI "PID eq {pid}" /NH | find " {pid} " >nul && '
+        f"(timeout /t 1 /nobreak >nul & goto wait{i})\r\n" for i, pid in enumerate(pids))
     bat.write_text(
         "@echo off\r\n"
         "chcp 65001 >nul\r\n"
-        ":wait\r\n"
-        f'tasklist /FI "PID eq {os.getpid()}" | find "{os.getpid()}" >nul && '
-        "(timeout /t 1 /nobreak >nul & goto wait)\r\n"
+        f'cd /d "{tmp}"\r\n'
+        + wait +
+        "timeout /t 1 /nobreak >nul\r\n"
         ":copy\r\n"
         f'copy /Y "{new_exe}" "{current}" >nul || (timeout /t 1 /nobreak >nul & goto copy)\r\n'
         # explorer starts it like a double-click: fresh environment, nothing inherited
@@ -83,4 +92,28 @@ def apply_and_restart(new_exe):
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("_PYI_", "_MEIPASS")) and k not in ("TCL_LIBRARY", "TK_LIBRARY")}
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-    subprocess.Popen(["cmd", "/c", str(bat)], env=env, creationflags=0x08000000)  # CREATE_NO_WINDOW
+    # cwd outside the temp folder, so the helper never keeps the old _MEI folder busy
+    subprocess.Popen(["cmd", "/c", str(bat)], env=env, cwd=str(tmp),
+                     creationflags=0x08000000)  # CREATE_NO_WINDOW
+
+
+def clean_old_temp(marker):
+    """Remove temp folders (_MEI…) that an older copy of this program left behind
+    (e.g. after 'Failed to remove temporary directory'). Only folders that hold
+    `marker` and are not in use: a folder still in use can't be renamed on Windows."""
+    if not is_frozen() or os.name != "nt":
+        return 0
+    import shutil
+    mine = Path(getattr(sys, "_MEIPASS", "")).resolve()
+    n = 0
+    for d in Path(tempfile.gettempdir()).glob("_MEI*"):
+        try:
+            if not d.is_dir() or d.resolve() == mine or not (d / marker).exists():
+                continue
+            gone = d.with_name(d.name + "_old")
+            d.rename(gone)  # fails if any file inside is still open
+            shutil.rmtree(gone, ignore_errors=True)
+            n += 1
+        except OSError:
+            pass
+    return n
