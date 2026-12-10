@@ -131,13 +131,10 @@ def bot_messages(bot_token, channel_id, limit=30, timeout=10):
 
 def latest(settings, finder):
     """(link, timestamp) of the newest announcement where finder(text) finds a link.
-    Uses the Discord sign-in if there is one, else an old own-bot setup."""
-    if settings.get("feed_token"):
-        msgs = messages(settings["feed_token"], settings.get("feed_url") or FEED_URL)
-    elif settings.get("discord_bot_token") and settings.get("discord_channel"):
-        msgs = bot_messages(settings["discord_bot_token"], settings["discord_channel"])
-    else:
+    Needs the Discord sign-in."""
+    if not settings.get("feed_token"):
         raise NeedLogin("ยังไม่ได้ล็อกอิน Discord (ตั้งค่า → Discord)")
+    msgs = messages(settings["feed_token"], settings.get("feed_url") or FEED_URL)
     for text, ts in msgs:
         link = finder(text)
         if link:

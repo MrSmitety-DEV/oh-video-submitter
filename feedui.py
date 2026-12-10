@@ -57,6 +57,8 @@ class DiscordLogin(ctk.CTkFrame):
                 s = formfeed.login(self.app.settings.get("feed_url") or formfeed.FEED_URL)
                 self.app.settings.update(feed_token=s["token"], feed_name=s.get("name", ""),
                                          feed_expires=s.get("expires"))
+                for k in ("discord_bot_token", "discord_channel"):  # the old own-bot setup isn't used any more
+                    self.app.settings.pop(k, None)
                 self.app.after(0, self.app.remember)
                 self._ui(lambda: (self.login_b.configure(state="normal"), self._show()))
             except Exception as e:
@@ -72,6 +74,9 @@ class DiscordLogin(ctk.CTkFrame):
         self._show()
 
     def _test(self):
+        if not self.ok():
+            self.msg.configure(text="กด ล็อกอิน Discord ก่อน แล้วค่อยกดทดสอบ", text_color=PINK)
+            return
         self.msg.configure(text="กำลังดึงประกาศ…", text_color=TEAL)
 
         def work():

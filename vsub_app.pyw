@@ -734,7 +734,7 @@ class App(ctk.CTk):
     def form_from_discord(self, then=None, quiet=False):
         import formfeed
         st = self.settings
-        if not st.get("feed_token") and not (st.get("discord_bot_token") and st.get("discord_channel")):
+        if not st.get("feed_token"):
             if not quiet:
                 messagebox.showinfo(APP_TITLE, "ยังไม่ได้ล็อกอิน Discord (ตั้งค่า → Discord) — หรือกด วางประกาศ แล้ววางข้อความแทน")
             if then:

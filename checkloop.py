@@ -86,7 +86,7 @@ def wait_for_alert(settings, finder, minutes=CHECK_MINUTES, log=None):
       ('no_feed', None) not signed in to Discord (caller decides)"""
     import formfeed
     say = log or (lambda m: None)
-    if not settings.get("feed_token") and not (settings.get("discord_bot_token") and settings.get("discord_channel")):
+    if not settings.get("feed_token"):
         return "no_feed", None
     deadline = time.time() + minutes * 60
     while True:
