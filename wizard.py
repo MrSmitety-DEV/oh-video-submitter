@@ -439,8 +439,9 @@ class SetupWizard(ctk.CTkToplevel):
             self.save()
         self.switch("Autopilot: พอรอบจบ (เวลา PT) ดึงคลิปและลิงก์ฟอร์มให้เอง", self.v_auto, save_auto)
         self.switch("แล้วเปิดฟอร์มกรอกให้เลย (คุณกด Submit เอง)", self.v_form, save_auto)
-        self.switch("เปิดโปรแกรมพร้อม Windows (ย่อไว้ที่ taskbar)", self.v_start, save_auto)
-        self.para("Autopilot ทำงานเมื่อโปรแกรมเปิดอยู่ (ย่อไว้ก็ได้) และไม่กดส่งฟอร์มให้")
+        self.switch("เช็คประกาศเองตอนเปิดเครื่อง และทุก 12 ชม. (ไม่มีงาน = ปิดตัวเอง)", self.v_start, save_auto)
+        self.para("เช็คประกาศ: โปรแกรมเปิดตัวเองเงียบๆ ตอนเปิดเครื่องและทุก 12 ชม. ดูประกาศ 5 นาที "
+                  "ไม่มีประกาศใหม่ก็ปิดตัวไป มีแล้วรอบจบแล้วจะทำ Autopilot ให้ (ต้องเปิด Autopilot ด้วย และไม่กดส่งฟอร์มให้)")
 
         self.label("สถานะ")
         st = self.st

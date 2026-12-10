@@ -159,10 +159,12 @@ class SettingsDialog(_Dialog):
         self.startup = tk.BooleanVar(value=app.startup_enabled())
         for text, var in (("พอรอบจบ (เวลา PT) ดึงคลิป YouTube + TikTok และลิงก์ฟอร์มให้เอง", self.auto),
                           ("แล้วเปิดฟอร์มกรอกให้เลย (คุณกด Submit เอง)", self.auto_form),
-                          ("เปิดโปรแกรมพร้อม Windows (ย่อไว้ที่ taskbar)", self.startup)):
+                          ("เช็คประกาศเองตอนเปิดเครื่อง และทุก 12 ชม. (ไม่มีงาน = ปิดตัวเอง)", self.startup)):
             ctk.CTkSwitch(self.body, text=text, variable=var, font=F(12), progress_color=TEAL_D,
                           command=self._save).pack(fill="x", padx=20, pady=4)
-        self.note("โปรแกรมต้องเปิดอยู่ (ย่อไว้ก็ได้) เช็คทุก 30 นาที ทำรอบละครั้ง และไม่กดส่งฟอร์มให้")
+        self.note("ถ้าเปิดโปรแกรมค้างไว้ จะเช็คทุก 30 นาที • ถ้าเปิดสวิตช์เช็คประกาศ โปรแกรมจะเปิดตัวเองเงียบๆ "
+                  "ตอนเปิดเครื่องและทุก 12 ชม. ดูประกาศ 5 นาที ถ้ายังไม่มีประกาศใหม่ก็ปิดตัวไป "
+                  "ถ้ามีและรอบจบแล้ว จะดึงคลิปและเปิดฟอร์มรอให้ (ไม่กดส่งให้)")
 
         # ---- updates
         self.section("อัปเดตโปรแกรม")

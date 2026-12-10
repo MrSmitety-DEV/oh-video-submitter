@@ -50,6 +50,8 @@ import vform  # noqa: E402
 from theme import *  # noqa: E402,F401,F403
 
 APP_TITLE = "OH Video Submitter"
+CHECK_TASK = "OH Video Submitter - check"
+INSTANCE_PORT = 47340
 APPDATA = Path(os.environ.get("APPDATA", Path.home()))
 HOME = APPDATA / APP_DIR_NAME
 SETTINGS = HOME / "settings.json"
@@ -102,6 +104,12 @@ def shift_period(period, months):
 
 def last_completed_period():
     return period_of(period_of(today_pt())[0] - dt.timedelta(days=1))
+
+
+def in_submit_window(period, days=6):
+    """The form for a round is open for a few days after it ends (11th–15th PT).
+    Autopilot never goes back to an older round."""
+    return 0 < (today_pt() - period[1]).days <= days
 
 
 def round_sent(period):
@@ -819,16 +827,19 @@ class App(ctk.CTk):
                 period = last_completed_period()
                 name = dialogs.round_name(*period)
                 done = self.settings.setdefault("autopilot_done", [])
-                if name not in done:
+                if name not in done and in_submit_window(period):
                     self.run_autopilot(period)
         finally:
             self.after(30 * 60 * 1000, self._auto_tick)
 
-    def run_autopilot(self, period):
+    def run_autopilot(self, period, link=None):
         name = dialogs.round_name(*period)
         self.save_round()
         self.period = period
         self.load_round()
+        if link:  # found by the quiet check (--check)
+            self.form_url.set(link)
+            self.save_round()
         self.status.set(f"Autopilot: รอบ {name} จบแล้ว กำลังดึงคลิป…")
 
         def after_fetch(ok):
@@ -841,7 +852,13 @@ class App(ctk.CTk):
                 return
 
             def after_link(found):
-                if self.form_url.get().strip():
+                url = self.form_url.get().strip()
+                if url:
+                    handled = self.settings.setdefault("feed_handled", [])
+                    if url not in handled:
+                        handled.append(url)
+                        del handled[:-24]
+                        self.remember()
                     self.open_form(auto=True)
                     self._notify(f"Autopilot: เปิดฟอร์มรอบ {name} กรอกให้แล้ว — ตรวจแล้วกด Submit")
                 else:
@@ -867,11 +884,23 @@ class App(ctk.CTk):
     RUN_NAME = "OH Video Submitter"
 
     def _startup_cmd(self):
-        if getattr(sys, "frozen", False):
-            return f'"{sys.executable}" --minimized'
-        pyw = Path(sys.executable).with_name("pythonw.exe")
-        exe = pyw if pyw.exists() else Path(sys.executable)
-        return f'"{exe}" "{Path(__file__).resolve()}" --minimized'
+        import checkloop
+        exe, args = checkloop.launch_cmd(__file__)
+        return f'"{exe}" {args} --check'.replace("  ", " ")
+
+    def startup_value(self):
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.RUN_KEY) as k:
+                return winreg.QueryValueEx(k, self.RUN_NAME)[0]
+        except OSError:
+            return None
+
+    def migrate_startup(self):
+        """Older versions started minimized with Windows; now they start in quiet check mode."""
+        v = self.startup_value() if sys.platform == "win32" else None
+        if v and v != self._startup_cmd():
+            self.set_startup(True)
 
     def startup_enabled(self):
         if sys.platform != "win32":
@@ -897,6 +926,9 @@ class App(ctk.CTk):
                         winreg.DeleteValue(k, self.RUN_NAME)
                     except OSError:
                         pass
+            import checkloop
+            threading.Thread(target=(lambda: checkloop.schedule_next(CHECK_TASK, __file__)) if on else
+                             (lambda: checkloop.unschedule(CHECK_TASK)), daemon=True).start()
             return True
         except OSError:
             return False
@@ -927,8 +959,45 @@ class App(ctk.CTk):
         super().destroy()
 
 
+def run_check():
+    """--check: a quiet look for a new form announcement. Returns (period, link) when
+    there is work to do, else None (the program then exits)."""
+    import checkloop
+    st = load_settings()
+    log = checkloop.log_to(HOME / "check.log")
+    if not st.get("autopilot"):
+        log("autopilot is off → exit")
+        return None
+    checkloop.schedule_next(CHECK_TASK, __file__)
+    period = last_completed_period()
+    name = dialogs.round_name(*period)
+    if name in st.get("autopilot_done", []) or round_sent(period) or not in_submit_window(period):
+        log(f"{name} done or outside the submission days → exit, next check in {checkloop.EVERY_HOURS} h")
+        return None
+    rank = st.get("rank", "Gold")
+    state, link = checkloop.wait_for_alert(st, lambda t: vform.find_video_form(t, rank), log=log)
+    if state == "none":
+        log(f"no new announcement → exit, next check in {checkloop.EVERY_HOURS} h")
+        return None
+    log(f"{name}: {'new announcement ' + link if link else 'not signed in to Discord, round ended'} → run")
+    return period, link
+
+
 if __name__ == "__main__":
-    app = App()
-    if "--minimized" in sys.argv:
-        app.after(200, app.iconify)
+    import checkloop
+    if "--check" in sys.argv:
+        if not checkloop.hold_instance(INSTANCE_PORT):
+            sys.exit(0)  # already open: that copy checks by itself
+        job = run_check()
+        if not job:
+            sys.exit(0)
+        app = App()
+        app.iconify()
+        app.after(1500, lambda: app.run_autopilot(*job))
+    else:
+        checkloop.hold_instance(INSTANCE_PORT)
+        app = App()
+        if "--minimized" in sys.argv:
+            app.after(200, app.iconify)
+    app.after(3000, app.migrate_startup)
     app.mainloop()
