@@ -154,8 +154,8 @@ class App(ctk.CTk):
         if self.settings.get("check_updates", True):
             self.after(2500, self.check_updates)
         self.after(5000, self._auto_tick)
-        if not self.settings.get("tiktok_user") or not self.client_file():
-            self.after(600, lambda: dialogs.SettingsDialog(self))
+        if not self.settings.get("setup_done") and (not self.settings.get("tiktok_user") or not self.client_file()):
+            self.after(600, self.open_wizard)
 
     # ------------------------------------------------------------ layout
     def _card(self, parent, num, title, right=None):
@@ -511,6 +511,13 @@ class App(ctk.CTk):
         items = [self._with_user(i) for i in self.items]
         self._clip(vform.links_text(items, plat), f"คัดลอกลิงก์ {PLAT_LABEL[plat]} แล้ว — วางในช่องของฟอร์มได้เลย")
 
+    def open_wizard(self):
+        import wizard
+        if getattr(self, "_wizard", None) is not None and self._wizard.winfo_exists():
+            self._wizard.lift()
+            return
+        self._wizard = wizard.SetupWizard(self)
+
     # ------------------------------------------------------------ services
     def ccv_dir(self):
         return CCV_DIR
@@ -639,7 +646,13 @@ class App(ctk.CTk):
             if "youtube" in which:
                 try:
                     say("ดึงคลิปจาก YouTube…")
-                    got["youtube"] = y.uploads(s, e, on_status=say)
+                    vids = y.uploads(s, e, on_status=say)
+                    if vids and self.settings.get("game_filter", True):
+                        say("เช็ค Game title ของคลิป…")
+                        games = vform.yt_game_titles([v["id"] for v in vids])
+                        for v in vids:
+                            v["game"], v["page_read"] = games.get(v["id"], (None, False))
+                    got["youtube"] = vids
                 except Exception as ex:
                     import ytvideos
                     errors.append("YouTube: " + ytvideos.api_problem(ex)[0])
@@ -674,13 +687,15 @@ class App(ctk.CTk):
         if not self.settings.get("game_filter", True):
             for it in new:
                 it.pop("text", None)
+                it.pop("page_read", None)
             return 0
         kw = self.settings.get("game_keywords", vform.DEFAULT_GAME_KEYWORDS)
         n = 0
         for it in new:
-            if vform.game_match(it.pop("text", ""), kw) is False:
-                it.update(use=False, other_game=True,
-                          note="ไม่ใช่ Once Human? — คลิก ✓ ถ้าจะส่ง")
+            game, read = it.get("game"), it.pop("page_read", True)
+            if vform.judge_game(game, read, it.pop("text", ""), kw) is False:
+                why = f"Game title: {game}" if game else "ไม่มีชื่อเกมในคลิป"
+                it.update(use=False, other_game=True, note=f"ไม่ใช่ Once Human? ({why}) — คลิก ✓ ถ้าจะส่ง")
                 n += 1
         return n
 

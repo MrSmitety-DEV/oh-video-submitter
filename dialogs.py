@@ -86,9 +86,14 @@ class SettingsDialog(_Dialog):
         self.body = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE)
         self.body.pack(fill="both", expand=True)
 
+        r = self.row()
+        r.pack_configure(pady=(14, 0))
+        ctk.CTkLabel(r, text="ตั้งค่าไม่ครบ หรือเพิ่งเริ่มใช้?", font=F(12), text_color=MUTED).pack(side="left")
+        _btn(r, "เปิดตัวช่วยตั้งค่า", lambda: (self._close(), app.open_wizard()), "teal",
+             width=150, height=32).pack(side="right")
         if app.ccv_dir().exists():
             r = self.row()
-            r.pack_configure(pady=(14, 0))
+            r.pack_configure(pady=(8, 0))
             ctk.CTkLabel(r, text="มีการตั้งค่าของ OH CCV Calculator อยู่ในเครื่อง", font=F(12),
                          text_color=MUTED).pack(side="left")
             _btn(r, "นำเข้าอีกครั้ง", self._import, width=120, height=32).pack(side="right")
@@ -146,7 +151,7 @@ class SettingsDialog(_Dialog):
         # ---- game filter
         self.section("กรองเฉพาะเกม")
         self.gf = tk.BooleanVar(value=st.get("game_filter", True))
-        ctk.CTkSwitch(self.body, text="คลิปที่ชื่อ / คำอธิบาย / แท็ก ไม่มีชื่อเกม จะไม่ถูกติ๊กให้ส่ง", variable=self.gf,
+        ctk.CTkSwitch(self.body, text="ส่งเฉพาะคลิปของเกมนี้ (เช็คจาก Game title ก่อน ถ้าไม่ได้ตั้งค่อยดูชื่อ/คำอธิบาย/แท็ก)", variable=self.gf,
                       font=F(12), progress_color=TEAL_D, command=self._save).pack(fill="x", padx=20, pady=(0, 6))
         r = self.row()
         ctk.CTkLabel(r, text="คำที่ใช้เช็ค", font=F(12), text_color=TEXT, width=90, anchor="w").pack(side="left")

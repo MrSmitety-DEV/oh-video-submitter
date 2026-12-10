@@ -204,3 +204,59 @@ def fetch_from_channel(bot_token, channel_id, rank="Gold"):
         if link:
             return link, ts
     return None, None
+
+
+# ---------------------------------------------------------------- game title (YouTube)
+def _decode(s):
+    import json as _j
+    try:
+        return _j.loads('"' + s + '"')
+    except Exception:
+        return s
+
+
+def yt_game_title(video_id, timeout=10):
+    """The 'Game title' you set in YouTube Studio, read from the public watch page
+    (the Data API doesn't give it). Returns (title or None, page_was_read)."""
+    import re as _re
+    import urllib.request as _u
+    req = _u.Request(f"https://www.youtube.com/watch?v={video_id}&hl=en&gl=US",
+                     headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                                            "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+                              "Accept-Language": "en-US,en;q=0.8",
+                              "Cookie": "CONSENT=YES+1; SOCS=CAI"})
+    try:
+        with _u.urlopen(req, timeout=timeout) as r:
+            page = r.read().decode("utf-8", "replace")
+    except Exception:
+        return None, False
+    if "ytInitialData" not in page:
+        return None, False
+    for m in _re.finditer(r'"richMetadataRenderer":\{', page):
+        chunk = page[m.end():m.end() + 1500]
+        if '"style":"RICH_METADATA_RENDERER_STYLE_BOX_ART"' not in chunk and "BOX_ART" not in chunk:
+            continue
+        t = _re.search(r'"title":\{"simpleText":"((?:[^"\\]|\\.)*)"', chunk) or \
+            _re.search(r'"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"', chunk)
+        if t:
+            return _decode(t.group(1)), True
+    return None, True
+
+
+def yt_game_titles(video_ids, workers=6):
+    """{video_id: (title or None, page_was_read)} for many videos at once."""
+    from concurrent.futures import ThreadPoolExecutor
+    ids = list(dict.fromkeys(video_ids))
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        return dict(zip(ids, ex.map(yt_game_title, ids)))
+
+
+def judge_game(game_title, page_read, text, keywords):
+    """True / False / None (can't tell).
+    The Game title decides when it is set; otherwise the title / description / tags."""
+    if game_title:
+        return game_match(game_title, keywords)
+    by_text = game_match(text, keywords)
+    if by_text is False and not page_read:
+        return None  # couldn't reach YouTube: don't untick on text alone
+    return by_text
