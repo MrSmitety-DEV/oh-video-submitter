@@ -1,6 +1,7 @@
 name: Build Windows release
 
 # Builds the .exe and publishes a release tagged v<APP_VERSION> (from updater.py).
+# (first run on a new repo)
 # Runs when the version or this workflow changes on main, or by hand (Actions → Run workflow).
 on:
   push:
