@@ -104,10 +104,20 @@ def last_completed_period():
     return period_of(period_of(today_pt())[0] - dt.timedelta(days=1))
 
 
+def round_sent(period):
+    try:
+        f = ROUNDS / f"{dialogs.round_name(*period)}.json"
+        return bool(json.loads(f.read_text(encoding="utf-8")).get("sent"))
+    except Exception:
+        return False
+
+
 def default_period():
-    """While the form window is open (11th–15th PT) show the round that just ended."""
+    """While the form window is open (11th–15th PT) show the round that just ended,
+    unless you already pressed เริ่มเดือนใหม่ for it."""
     t = today_pt()
-    return last_completed_period() if 11 <= t.day <= 15 else period_of(t)
+    last = last_completed_period()
+    return last if 11 <= t.day <= 15 and not round_sent(last) else period_of(t)
 
 
 # ---------------------------------------------------------------- app
@@ -229,6 +239,8 @@ class App(ctk.CTk):
         f.pack(fill="x", padx=16, pady=(6, 14))
         self.form_btn = dialogs._btn(f, "เปิดฟอร์มและกรอกให้", self.open_form, "pink", width=200, height=40)
         self.form_btn.pack(side="right")
+        self.new_btn = dialogs._btn(f, "เริ่มเดือนใหม่", self.new_month, width=120, height=40)
+        self.new_btn.pack(side="right", padx=(0, 8))
         ctk.CTkLabel(f, text="คัดลอกลิงก์:", font=F(12), text_color=MUTED).pack(side="left")
         for plat in ("tiktok", "yt_short", "yt_long"):
             dialogs._btn(f, PLAT_LABEL[plat], lambda p=plat: self.copy_links(p), width=110,
@@ -301,6 +313,28 @@ class App(ctk.CTk):
         data = dict(self.round_meta, items=self.items, form_url=self.form_url.get().strip())
         self.round_meta = data
         self.round_file().write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    def new_month(self):
+        """Mark this round as sent (autopilot won't redo it) and move to the next round.
+        The round's list stays saved; ◀ brings it back."""
+        if self._busy:
+            return
+        name = self.round_name()
+        nxt = dialogs.round_name(*shift_period(self.period, 1))
+        if not messagebox.askyesno(APP_TITLE, f"ส่งฟอร์มรอบ {name} เรียบร้อยแล้วใช่ไหม?\n\n"
+                                              f"• บันทึกว่ารอบนี้ส่งแล้ว (Autopilot จะไม่ทำซ้ำ)\n"
+                                              f"• ไปรอบใหม่ {nxt}\n\n"
+                                              "รายการคลิปของรอบเดิมยังเก็บไว้ กด ◀ กลับไปดูหรือแก้ได้"):
+            return
+        self.round_meta["sent"] = dt.datetime.now().strftime("%d/%m %H:%M")
+        self.save_round()
+        done = self.settings.setdefault("autopilot_done", [])
+        if name not in done:
+            done.append(name)
+        self.remember()
+        self.period = shift_period(self.period, 1)
+        self.load_round()
+        self.status.set(f"เริ่มรอบใหม่ {nxt} แล้ว • รอบ {name} บันทึกว่าส่งแล้ว")
 
     def move_round(self, n):
         if self._busy:
@@ -379,8 +413,9 @@ class App(ctk.CTk):
                                      vform.link_for(self._with_user(it)), note))
         self.count_lbl.configure(text=f"TikTok {counts['tiktok']}  •  Shorts {counts['yt_short']}  •  "
                                       f"Long-Form {counts['yt_long']}  —  จะส่ง {sum(counts.values())} คลิป")
-        sent = self.round_meta.get("form_opened")
-        self.sent_lbl.configure(text=f"เปิดฟอร์มกรอกแล้ว {sent}" if sent else "")
+        sent, opened = self.round_meta.get("sent"), self.round_meta.get("form_opened")
+        self.sent_lbl.configure(text=f"ส่งรอบนี้แล้ว ✓ {sent}" if sent else
+                                f"เปิดฟอร์มกรอกแล้ว {opened}" if opened else "")
 
     def _date_pt_date(self, iso):
         try:
@@ -567,7 +602,7 @@ class App(ctk.CTk):
     # ------------------------------------------------------------ fetching
     def _set_busy(self, busy, text=None):
         self._busy = busy
-        for b in (self.all_btn, self.yt_btn, self.tt_btn, self.form_btn, self.dc_btn):
+        for b in (self.all_btn, self.yt_btn, self.tt_btn, self.form_btn, self.dc_btn, self.new_btn):
             b.configure(state="disabled" if busy else "normal")
         self.all_btn.configure(text=text if busy and text else "ดึงคลิปทั้งหมด")
 
