@@ -1,0 +1,20 @@
+{
+ "01-new-project": "สร้างโปรเจกต์ใหม่ · ตั้งชื่ออะไรก็ได้ แล้วกด Create",
+ "02a-apis-menu": "เมนูซ้าย APIs & Services · กด Library",
+ "02b-library-search": "หน้า API Library · พิมพ์ชื่อ API ในช่องค้นหา",
+ "02c-library-typed": "กดผลการค้นหาที่ตรงกับชื่อ API",
+ "02-enable-youtube": "เปิดใช้ YouTube Data API v3 · กด Enable",
+ "03-enable-drive": "เปิดใช้ Google Drive API · กด Enable (เฉพาะ CCV)",
+ "04-enable-analytics": "เปิดใช้ YouTube Analytics API · กด Enable (เฉพาะ CCV)",
+ "05-branding-getstarted": "ตั้งค่าหน้าขอสิทธิ์ · กด Get started",
+ "06-branding-appinfo": "ใส่ชื่อแอป (ตั้งเองได้) แล้วเลือกอีเมล",
+ "07-branding-email": "เลือกอีเมลของคุณ แล้วกด Next",
+ "08-audience-external": "เลือก External แล้วกด Next",
+ "09-contact-info": "ใส่อีเมลติดต่อ แล้วกด Next → Create",
+ "10-testusers": "หน้า Audience · เลื่อนลงหา Test users แล้วกด Add users",
+ "11-add-testuser": "ใส่อีเมลบัญชีที่เป็นเจ้าของช่อง แล้วกด Save",
+ "12-create-client": "สร้าง Client · กดช่อง Application type",
+ "13-desktop-app": "เลือก Desktop app",
+ "14-client-name": "กด Create",
+ "15-download-json": "กด Download JSON · ไฟล์จะไปอยู่ในโฟลเดอร์ Downloads"
+}
