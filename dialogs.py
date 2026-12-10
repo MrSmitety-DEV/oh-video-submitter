@@ -143,6 +143,18 @@ class SettingsDialog(_Dialog):
         self.dc_lbl.pack(side="left", fill="x", expand=True)
         _btn(r, "ทดสอบ", self._test_discord, width=90, height=32).pack(side="right")
 
+        # ---- game filter
+        self.section("กรองเฉพาะเกม")
+        self.gf = tk.BooleanVar(value=st.get("game_filter", True))
+        ctk.CTkSwitch(self.body, text="คลิปที่ชื่อ / คำอธิบาย / แท็ก ไม่มีชื่อเกม จะไม่ถูกติ๊กให้ส่ง", variable=self.gf,
+                      font=F(12), progress_color=TEAL_D, command=self._save).pack(fill="x", padx=20, pady=(0, 6))
+        r = self.row()
+        ctk.CTkLabel(r, text="คำที่ใช้เช็ค", font=F(12), text_color=TEXT, width=90, anchor="w").pack(side="left")
+        self.gk = tk.StringVar(value=st.get("game_keywords", vform.DEFAULT_GAME_KEYWORDS))
+        _entry(r, self.gk).pack(side="left", fill="x", expand=True)
+        self.note("คั่นด้วยจุลภาค ไม่สนตัวพิมพ์เล็กใหญ่และช่องว่าง (Once Human = oncehuman = #OnceHuman) "
+                  "คลิปเกมอื่นยังอยู่ในตาราง แค่ไม่ติ๊ก กด ✓ เองได้")
+
         # ---- autopilot
         self.section("Autopilot")
         self.auto = tk.BooleanVar(value=st.get("autopilot", False))
@@ -174,7 +186,8 @@ class SettingsDialog(_Dialog):
                   share_ccv_browser=self.share.get(),
                   discord_bot_token=self.bot.get().strip(), discord_channel=self.chan.get().strip(),
                   autopilot=self.auto.get(), autopilot_open_form=self.auto_form.get(),
-                  check_updates=self.upd.get())
+                  check_updates=self.upd.get(), game_filter=self.gf.get(),
+                  game_keywords=self.gk.get().strip() or vform.DEFAULT_GAME_KEYWORDS)
         if self.auto.get() and not old_auto:
             self.app.mark_current_period_done()
         if self.startup.get() != self.app.startup_enabled():

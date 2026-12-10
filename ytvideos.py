@@ -180,6 +180,8 @@ class YouTube:
                 if not t or not (a <= t < b) or st.get("privacyStatus") != "public":
                     continue
                 out.append({"id": v["id"], "title": sn.get("title", ""),
+                            "text": " ".join([sn.get("title", ""), sn.get("description", "")]
+                                             + list(sn.get("tags") or [])),
                             "published": t.isoformat(), "seconds": iso_seconds(
                                 v.get("contentDetails", {}).get("duration")),
                             "streamed": "liveStreamingDetails" in v,
@@ -195,7 +197,7 @@ class YouTube:
 
         result = []
         for v in out:
-            item = {"id": v["id"], "title": v["title"], "published": v["published"],
+            item = {"id": v["id"], "title": v["title"], "published": v["published"], "text": v["text"],
                     "seconds": v["seconds"], "platform": "yt_long", "use": True, "note": ""}
             if v["live_now"] or v["id"] in lives:
                 continue  # a live stream: goes in the stream form, not here

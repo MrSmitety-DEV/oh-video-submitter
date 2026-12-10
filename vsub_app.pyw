@@ -359,6 +359,8 @@ class App(ctk.CTk):
                 it["use"] = prev.get("use", it.get("use", True))
                 if prev.get("platform_fixed"):
                     it["platform"], it["platform_fixed"] = prev["platform"], True
+                if it.get("other_game") and prev.get("use", True) and not prev.get("other_game"):
+                    it.update(use=True, note="")  # you ticked it before: keep it
                 if prev.get("ugc"):
                     it["ugc"], it["note"] = True, "UGC — ไม่ส่ง"
             keep.append(it)
@@ -662,15 +664,35 @@ class App(ctk.CTk):
                 continue
             out.append({"platform": "tiktok", "id": pid, "kind": kind, "user": user.lstrip("@"),
                         "published": dt.datetime.fromtimestamp(t, dt.timezone.utc).isoformat(),
-                        "title": caption or ("(โพสต์รูป)" if kind == "photo" else ""), "use": True, "note": ""})
+                        "title": caption or ("(โพสต์รูป)" if kind == "photo" else ""), "use": True, "note": "",
+                        "text": caption})
         return out
 
+    def game_filter(self, new):
+        """Clips of other games come in unticked, so they don't go in the form.
+        A clip with no text to judge stays ticked."""
+        if not self.settings.get("game_filter", True):
+            for it in new:
+                it.pop("text", None)
+            return 0
+        kw = self.settings.get("game_keywords", vform.DEFAULT_GAME_KEYWORDS)
+        n = 0
+        for it in new:
+            if vform.game_match(it.pop("text", ""), kw) is False:
+                it.update(use=False, other_game=True,
+                          note="ไม่ใช่ Once Human? — คลิก ✓ ถ้าจะส่ง")
+                n += 1
+        return n
+
     def _fetched(self, got, errors, auto, on_done):
+        skipped = sum(self.game_filter(new) for new in got.values())
         for plat, new in got.items():
             self.merge(new, (plat,))
         self._set_busy(False)
         parts = [f"{'YouTube' if k == 'youtube' else 'TikTok'} {len(v)} คลิป" for k, v in got.items()]
         msg = ("ดึงแล้ว: " + " • ".join(parts)) if parts else ""
+        if skipped:
+            msg += f" • ไม่ติ๊กให้ {skipped} คลิปที่ไม่ใช่ Once Human"
         if errors:
             msg = (msg + "  |  " if msg else "") + "ไม่สำเร็จ — " + " / ".join(errors)
             if not auto:
