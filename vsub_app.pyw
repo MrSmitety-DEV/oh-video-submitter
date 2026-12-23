@@ -5,6 +5,7 @@
 2. ดึงคลิปทั้งหมด — YouTube from the API, TikTok from your profile page
 3. Untick anything that shouldn't go in (UGC clips, re-uploads…)
 4. เปิดฟอร์มและกรอกให้ — the form opens filled in; you check it and press Submit
+   (Full Auto, off by default, does all of it and presses Submit when every check passes)
 """
 import json
 import os
@@ -35,7 +36,8 @@ def _fatal(exc_type, exc, tb):
 
 sys.excepthook = _fatal
 import datetime as dt  # noqa: E402
-import threading  # noqa: E402
+import threading
+import time  # noqa: E402
 import tkinter as tk  # noqa: E402
 import webbrowser  # noqa: E402
 from pathlib import Path  # noqa: E402
@@ -153,6 +155,8 @@ class App(ctk.CTk):
         self.items, self.form_url = [], tk.StringVar()
         self._browser = self._yt = None
         self._busy = False
+        self._auto_on = self.check_mode = False  # Full Auto running / opened by --check
+        self._told, self._again_at, self.fetch_errors = None, 0, []
 
         self._build()
         self.load_round()
@@ -577,7 +581,8 @@ class App(ctk.CTk):
                                      on_status=lambda m: self.after(0, self.status.set, m))
                 self.after(0, self.status.set, "บันทึกการล็อกอินในเบราว์เซอร์แล้ว")
             except Exception as e:
-                self.after(0, lambda: messagebox.showerror(APP_TITLE, str(e)))
+                msg = str(e)
+                self.after(0, lambda: messagebox.showerror(APP_TITLE, msg))
         threading.Thread(target=work, daemon=True).start()
 
     def import_from_ccv(self, force=False):
@@ -709,6 +714,7 @@ class App(ctk.CTk):
         return n
 
     def _fetched(self, got, errors, auto, on_done):
+        self.fetch_errors = errors
         skipped = sum(self.game_filter(new) for new in got.values())
         for plat, new in got.items():
             self.merge(new, (plat,))
@@ -768,7 +774,7 @@ class App(ctk.CTk):
         if then:
             then(bool(link))
 
-    def open_form(self, auto=False):
+    def open_form(self, auto=False, submit=False):
         url = self.form_url.get().strip()
         if not url.startswith(("https://forms.gle/", "https://docs.google.com/forms/")):
             if not auto:
@@ -784,13 +790,20 @@ class App(ctk.CTk):
         self._set_busy(True, "เปิดฟอร์ม…")
         say = lambda m: self.after(0, self.status.set, m)
         period = self.period
+        full = self._send_plan(period, items, ans) if submit else None
 
         def work():
             try:
-                res = self.browser().open_form(url, lambda q: vform.match(q, ans), on_status=say)
-                self.after(0, lambda: self._form_done(res, period))
+                res = self.browser().open_form(url, lambda q: vform.match(q, ans), on_status=say, auto=full)
+                if submit:
+                    self.after(0, lambda: (self._set_busy(False), self._auto_end(period, res["state"], res["reasons"], res)))
+                else:
+                    self.after(0, lambda: self._form_done(res, period))
             except Exception as ex:
                 err = str(ex)
+                if submit:
+                    self.after(0, lambda: (self._set_busy(False), self._auto_end(period, "retry", [err])))
+                    return
                 self.after(0, lambda: (self._set_busy(False), self.status.set(f"เปิดฟอร์มไม่สำเร็จ: {err}"),
                                        None if auto else messagebox.showerror(APP_TITLE, err)))
         threading.Thread(target=work, daemon=True).start()
@@ -805,13 +818,208 @@ class App(ctk.CTk):
               f"{res['n']} ช่อง — ตรวจในเบราว์เซอร์แล้วกด Submit เอง"
         if res["missed"]:
             msg += "  •  ช่องที่ต้องกรอกเอง: " + ", ".join(m[:30] for m in res["missed"])
-        fp = vform.parse_period(res.get("desc", ""))
-        if fp and fp != self.period:
-            msg += f"  •  ⚠ ฟอร์มนี้เป็นรอบ {dialogs.round_name(*fp)} ไม่ตรงกับรอบที่เลือก"
+        import gform
+        found = gform.periods(res.get("text") or res.get("desc", ""))
+        if found and self.period not in found:
+            msg += f"  •  ⚠ ฟอร์มนี้เป็นรอบ {dialogs.round_name(*found[0])} ไม่ตรงกับรอบที่เลือก"
         title = (res.get("title") or "").lower()
         if title and "video" not in title and "content" not in title:
             msg += "  •  ⚠ ชื่อฟอร์มไม่ใช่ฟอร์มส่งคลิป เช็คลิงก์อีกครั้ง"
         self.status.set(msg)
+
+    # ------------------------------------------------------------ Full Auto (sends the form too)
+    def ask_full_auto(self, parent):
+        """The question shown before Full Auto is switched on, with what it will answer for you."""
+        import autoui
+        self.remember()
+        st = self.settings
+        if not st.get("discord"):
+            messagebox.showinfo("Full Auto", "ใส่ Discord username ก่อนครับ (ช่อง 03 ในหน้าหลัก)", parent=parent)
+            return False
+        return autoui.ask(parent, [f"Discord username: {st['discord']}", f"Region: {st.get('region', 'SEA')}",
+                                   f"Perm Items: {vform.PERM.get(st.get('perm', 'yes'))}",
+                                   "ลิงก์คลิปทุกอันที่ติ๊ก ✓ อยู่ (คลิป UGC ต้องคลิกขวาเอาออกก่อนรอบจบ)"])
+
+    def _round_state(self, period):
+        try:
+            return json.loads((ROUNDS / f"{dialogs.round_name(*period)}.json").read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+
+    def _note_round(self, period, **kw):
+        """Write something down in the round's file (None removes it). Safe from any thread."""
+        if period == self.period:
+            data = self.round_meta
+        else:
+            data = self._round_state(period)
+        for k, v in kw.items():
+            if v is None:
+                data.pop(k, None)
+            else:
+                data[k] = v
+        ROUNDS.mkdir(parents=True, exist_ok=True)
+        (ROUNDS / f"{dialogs.round_name(*period)}.json").write_text(
+            json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    def _handled(self, link):
+        """The quiet check doesn't come back to this link."""
+        handled = self.settings.setdefault("feed_handled", [])
+        if link and link not in handled:
+            handled.append(link)
+            del handled[:-24]
+            self.remember()
+
+    def full_auto(self, period, link=None):
+        """Form link → clips → fill in → check → send. When something isn't ready yet
+        (no announcement, no network) it leaves the round alone and tries again later."""
+        if self._busy or self._auto_on:
+            return
+        self._auto_on = True
+        if period == self.period:
+            self.save_round()
+        link = link or self._round_state(period).get("form_url")
+        if link:
+            return self._auto_clips(period, link)
+        self.status.set("Full Auto: รอประกาศฟอร์มใน Discord…")
+        st = dict(self.settings)
+
+        def work():
+            import formfeed
+            found, why = None, "ยังไม่มีประกาศฟอร์มของรอบนี้"
+            try:
+                found, _ = formfeed.latest(st, lambda t: vform.find_video_form(t, st.get("rank", "Gold")))
+            except formfeed.NeedLogin:
+                why = "ยังไม่ได้ล็อกอิน Discord โปรแกรมเลยหาลิงก์ฟอร์มเองไม่ได้ (ตั้งค่า → Discord)"
+            except Exception as ex:
+                why = f"เช็คประกาศใน Discord ไม่ได้: {ex}"
+            if found in st.get("feed_handled", []):
+                found = None  # last month's announcement
+            self.after(0, lambda: self._auto_clips(period, found) if found else self._auto_end(period, "wait", [why]))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _auto_clips(self, period, link):
+        if self._busy:  # you started something meanwhile
+            self._auto_on = False
+            return
+        if period != self.period:
+            self.save_round()
+            self.period = period
+            self.load_round()
+        self.form_url.set(link)
+        self.save_round()
+        if not self.client_file() and not self.settings.get("tiktok_user"):
+            return self._auto_end(period, "held", ["ยังไม่ได้เชื่อม YouTube หรือใส่ชื่อช่อง TikTok (หน้าตั้งค่า)"])
+        self.status.set(f"Full Auto: กำลังดึงคลิปรอบ {dialogs.round_name(*period)}…")
+        self.browser().wait = 20 * 60
+        self.fetch(auto=True, on_done=lambda ok: self._auto_form(period))
+
+    def _auto_form(self, period):
+        if self.fetch_errors:  # never send half of the clips
+            return self._auto_end(period, "retry", ["ดึงคลิปไม่ครบ — " + " / ".join(self.fetch_errors)])
+        used = [i for i in self.items if i.get("use", True)]
+        s, e = period
+        stop = []
+        if not used:
+            stop.append("ไม่มีคลิป Once Human ในรอบนี้")
+        if not self.discord.get().strip():
+            stop.append("ยังไม่ได้ใส่ Discord username")
+        late = [i for i in used if i.get("published") and not (s <= (self._date_pt_date(i["published"]) or s) <= e)]
+        if late:
+            stop.append(f"มีคลิปที่ลงนอกช่วงของรอบ {len(late)} คลิป")
+        if stop:
+            return self._auto_end(period, "held", stop)
+        self.open_form(auto=True, submit=True)
+
+    def _send_plan(self, period, items, ans):
+        """What gform needs to send the form by itself."""
+        import autoui
+        name = dialogs.round_name(*period)
+        used = [i for i in items if i.get("use", True)]
+        n = {p: sum(1 for i in used if i["platform"] == p) for p in vform.PLATFORMS}
+        listing = [f"{PLAT_LABEL[i['platform']]}  {i.get('title') or vform.link_for(i)}" for i in used]
+
+        def approve(info, params):
+            lines = [f"ส่งคลิปรอบ {name}",
+                     f"TikTok {n['tiktok']}  •  Shorts {n['yt_short']}  •  Long-Form {n['yt_long']}",
+                     f"Discord {ans['discord']}  •  Region {ans['region']}" +
+                     (f"  •  {info['email']}" if info.get("email") else ""),
+                     "มีคลิป UGC ปนอยู่ไหม? ถ้ามี กดหยุดก่อน"]
+            return autoui.approve(self, "Full Auto • OH Video Submitter", lines, listing)
+        return {"period": period, "must": vform.MUST, "allow": not self._round_state(period).get("sending"),
+                "approve": approve, "proof": str(HOME / "sent" / name),
+                "before_send": lambda: self._note_round(period, sending=dt.datetime.now().isoformat(timespec="seconds"))}
+
+    def _auto_end(self, period, state, reasons, res=None):
+        """Finish a Full Auto run: remember what happened and tell you when you need to know."""
+        import autoui
+        self._auto_on = False
+        if self._browser is not None:
+            self._browser.wait = 0
+        res = res or {}
+        name = dialogs.round_name(*period)
+        link = self._round_state(period).get("form_url") or ""
+        now = dt.datetime.now().strftime("%d/%m %H:%M")
+        why = " / ".join(reasons)
+        over = state in ("sent", "already", "held", "unknown")
+        if over:
+            done = self.settings.setdefault("autopilot_done", [])
+            if name not in done:
+                done.append(name)
+        if over or state in ("wrong_round", "closed"):
+            self._handled(link)
+        if state in ("sent", "already"):
+            self._note_round(period, sent=now, sending=None, edit_url=res.get("edit_url"), proof=res.get("proof") or None)
+        elif state == "held":
+            self._note_round(period, form_opened=now if res else None)
+        elif state in ("wrong_round", "closed"):  # last month's form: keep looking for the new one
+            if period == self.period:
+                self.form_url.set("")
+            self._note_round(period, form_url=None)
+        self.remember()
+        if period == self.period:
+            self.refresh()
+        try:
+            with open(HOME / "check.log", "a", encoding="utf-8") as f:
+                f.write(f"{dt.datetime.now():%Y-%m-%d %H:%M} full auto {name}: {state} {why}\n")
+        except OSError:
+            pass
+
+        title = "Full Auto • OH Video Submitter"
+        show = lambda head, lines, ok=None: autoui.Result(self, title, head, lines, ok, res.get("proof") or (),
+                                                          res.get("edit_url"))
+        if state == "sent":
+            self.status.set(f"Full Auto: ส่งฟอร์มรอบ {name} แล้ว ✓")
+            extra = ["ช่องที่ไม่ได้กรอก (ไม่บังคับ): " + ", ".join(m.strip()[:40] for m in res["missed"])] if res.get("missed") else []
+            return show("ส่งฟอร์มคลิปแล้ว", [f"รอบ {name}", "จะมีอีเมลยืนยันจาก Google Forms ส่งไปด้วย",
+                                          "ถ้าอยากแก้ กด แก้คำตอบ ได้จนกว่าฟอร์มจะปิดรับ"] + extra, True)
+        if state == "already":
+            self.status.set(f"Full Auto: รอบ {name} ส่งไปก่อนแล้ว ไม่ส่งซ้ำ")
+            return show("รอบนี้ส่งไปก่อนแล้ว", [f"รอบ {name}", "โปรแกรมไม่ได้ส่งทับให้"])
+        if state == "held":
+            self.status.set(f"Full Auto: ยังไม่ได้ส่งรอบ {name} — {why}")
+            tail = "กรอกรอไว้ในเบราว์เซอร์แล้ว ตรวจแล้วกดส่งเองได้เลย" if res else "แก้แล้วกด เปิดฟอร์มและกรอกให้ ในโปรแกรม"
+            return show("ยังไม่ได้ส่งฟอร์ม รอคุณตรวจ", [f"รอบ {name}"] + ["• " + r for r in reasons] + [tail], False)
+        if state == "unknown":
+            self.status.set(f"Full Auto: ไม่แน่ใจว่าส่งรอบ {name} สำเร็จไหม — ตรวจในเบราว์เซอร์")
+            return show("ไม่แน่ใจว่าส่งสำเร็จไหม", [f"รอบ {name}"] + ["• " + r for r in reasons] +
+                        ["เช็คว่ามีอีเมลยืนยันจาก Google Forms ไหม ถ้าไม่มี เปิดฟอร์มแล้วส่งเอง", "โปรแกรมจะไม่กดซ้ำให้"], False)
+
+        # not this time: try again at the next check
+        if state == "retry":  # it opened browser windows: not every 30 minutes
+            self._again_at = time.time() + 2 * 3600
+        self.status.set(f"Full Auto: {why} — จะลองใหม่เอง")
+        ending = (today_pt() - period[1]).days >= 4  # the form closes on the 15th PT
+        key = f"{name}|{state}|{today_pt() if ending else ''}"
+        if (ending or state == "retry" or (state == "wait" and not self.settings.get("feed_token"))) and key != self._told:
+            self._told = key
+            return show("ใกล้ปิดรับฟอร์มแล้ว ยังไม่ได้ส่ง" if ending else "ยังส่งฟอร์มไม่ได้",
+                        [f"รอบ {name}"] + ["• " + r for r in reasons] + ["โปรแกรมจะลองใหม่เองในรอบเช็คถัดไป"], False)
+        if res.get("unsure") and key != self._told:
+            self._told = key
+            return show("เช็คฟอร์มให้หน่อย", [f"รอบ {name}"] + ["• " + r for r in reasons] +
+                        ["ถ้ารอบนี้คุณส่งเองแล้ว กด เริ่มเดือนใหม่ ในโปรแกรม"], False)
+        if self.check_mode:  # opened by the quiet check and there is nothing to do yet
+            self.after(500, self.destroy)
 
     # ------------------------------------------------------------ autopilot
     def mark_current_period_done(self):
@@ -828,11 +1036,16 @@ class App(ctk.CTk):
                 name = dialogs.round_name(*period)
                 done = self.settings.setdefault("autopilot_done", [])
                 if name not in done and in_submit_window(period):
-                    self.run_autopilot(period)
+                    if not self.settings.get("autopilot_submit"):
+                        self.run_autopilot(period)
+                    elif not round_sent(period) and time.time() >= self._again_at:
+                        self.full_auto(period)
         finally:
             self.after(30 * 60 * 1000, self._auto_tick)
 
     def run_autopilot(self, period, link=None):
+        if self.settings.get("autopilot_submit"):
+            return self.full_auto(period, link)
         name = dialogs.round_name(*period)
         self.save_round()
         self.period = period
@@ -940,7 +1153,8 @@ class App(ctk.CTk):
                 info = updater.check_latest()
             except Exception as e:
                 if manual:
-                    self.after(0, lambda: messagebox.showwarning(APP_TITLE, f"เช็คอัปเดตไม่ได้: {e}"))
+                    msg = str(e)
+                    self.after(0, lambda: messagebox.showwarning(APP_TITLE, f"เช็คอัปเดตไม่ได้: {msg}"))
                 return
             if info is None:
                 if manual:
@@ -976,6 +1190,9 @@ def run_check():
         return None
     rank = st.get("rank", "Gold")
     state, link = checkloop.wait_for_alert(st, lambda t: vform.find_video_form(t, rank), log=log)
+    if state == "none" and st.get("autopilot_submit") and (today_pt() - period[1]).days >= 4:
+        log(f"{name}: not sent yet and the form closes soon → open and say so")
+        return period, None
     if state == "none":
         log(f"no new announcement → exit, next check in {checkloop.EVERY_HOURS} h")
         return None
@@ -992,6 +1209,7 @@ if __name__ == "__main__":
         if not job:
             sys.exit(0)
         app = App()
+        app.check_mode = True
         app.iconify()
         app.after(1500, lambda: app.run_autopilot(*job))
     else:

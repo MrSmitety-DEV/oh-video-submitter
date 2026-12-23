@@ -109,41 +109,15 @@ def match(questions, ans):
     return params, missed
 
 
-def prefill_url(form_url, params):
-    """Pre-filled link. Keeps edit2=… so an 'Edit your response' link stays in edit mode."""
-    edit = urllib.parse.parse_qs(urllib.parse.urlparse(form_url).query).get("edit2")
-    base = re.sub(r"/(viewform|formResponse|edit).*$", "", form_url.split("?")[0])
-    base = base.rstrip("/") + "/viewform"
-    extra = [("edit2", edit[0])] if edit else [("usp", "pp_url")]
-    return base + "?" + urllib.parse.urlencode(extra + list(params), quote_via=urllib.parse.quote)
+MUST = [("TikTok", "tiktok"), ("YouTube Shorts", "short"), ("YouTube Long-Form", "long")]  # Full Auto: right form?
 
 
 # ---------------------------------------------------------------- period in the form text
-_MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug",
-                                         "sep", "oct", "nov", "dec"], 1)}
-
-
 def parse_period(text):
-    """'video links created from 11/11/2026-12/10/2026' or
-    'Event Time: November 11th 2026 - December 10th 2026 PT' → (start, end) dates."""
-    text = text or ""
-    m = re.search(r"(\d{1,2})/(\d{1,2})/(\d{4})\s*[-–~]\s*(\d{1,2})/(\d{1,2})/(\d{4})", text)
-    if m:
-        a = [int(x) for x in m.groups()]
-        try:
-            return dt.date(a[2], a[0], a[1]), dt.date(a[5], a[3], a[4])
-        except ValueError:
-            pass
-    m = re.search(r"([A-Za-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\s*[-–~]\s*"
-                  r"([A-Za-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})", text)
-    if m:
-        m1, d1, y1, m2, d2, y2 = m.groups()
-        try:
-            return (dt.date(int(y1), _MONTHS[m1[:3].lower()], int(d1)),
-                    dt.date(int(y2), _MONTHS[m2[:3].lower()], int(d2)))
-        except (KeyError, ValueError):
-            pass
-    return None
+    """The first date range written in the form text, or None."""
+    import gform
+    found = gform.periods(text)
+    return found[0] if found else None
 
 
 # ---------------------------------------------------------------- Discord

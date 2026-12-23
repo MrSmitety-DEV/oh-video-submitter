@@ -435,18 +435,34 @@ class SetupWizard(ctk.CTkToplevel):
         self.v_form = tk.BooleanVar(value=self.st.get("autopilot_open_form", True))
         self.v_start = tk.BooleanVar(value=self.app.startup_enabled())
 
+        self.v_send = tk.BooleanVar(value=self.st.get("autopilot_submit", False))
+
+        def full_auto():
+            if self.v_send.get():
+                if self.app.ask_full_auto(self):
+                    self.v_auto.set(True)
+                    self.v_form.set(True)
+                    save_auto()
+                    return
+                self.v_send.set(False)
+            save_auto()
+
         def save_auto():
+            if not (self.v_auto.get() and self.v_form.get()):
+                self.v_send.set(False)
             if self.v_auto.get() and not self.st.get("autopilot"):
                 self.app.mark_current_period_done()
-            self.st.update(autopilot=self.v_auto.get(), autopilot_open_form=self.v_form.get())
+            self.st.update(autopilot=self.v_auto.get(), autopilot_open_form=self.v_form.get(),
+                           autopilot_submit=self.v_send.get())
             if self.v_start.get() != self.app.startup_enabled():
                 self.app.set_startup(self.v_start.get())
             self.save()
         self.switch("Autopilot: พอรอบจบ (เวลา PT) ดึงคลิปและลิงก์ฟอร์มให้เอง", self.v_auto, save_auto)
         self.switch("แล้วเปิดฟอร์มกรอกให้เลย (คุณกด Submit เอง)", self.v_form, save_auto)
+        self.switch("Full Auto: กดส่งฟอร์มให้ด้วย ไม่ต้องกด Submit เอง", self.v_send, full_auto)
         self.switch("เช็คประกาศเองตอนเปิดเครื่อง และทุก 12 ชม. (ไม่มีงาน = ปิดตัวเอง)", self.v_start, save_auto)
         self.para("เช็คประกาศ: โปรแกรมเปิดตัวเองเงียบๆ ตอนเปิดเครื่องและทุก 12 ชม. ดูประกาศ 5 นาที "
-                  "ไม่มีประกาศใหม่ก็ปิดตัวไป มีแล้วรอบจบแล้วจะทำ Autopilot ให้ (ต้องเปิด Autopilot ด้วย และไม่กดส่งฟอร์มให้)")
+                  "ไม่มีประกาศใหม่ก็ปิดตัวไป มีแล้วรอบจบแล้วจะทำ Autopilot ให้ (ต้องเปิด Autopilot ด้วย จะกดส่งให้เฉพาะเมื่อเปิด Full Auto)")
 
         self.label("สถานะ")
         st = self.st

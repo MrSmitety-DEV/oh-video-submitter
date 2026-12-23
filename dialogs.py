@@ -162,9 +162,14 @@ class SettingsDialog(_Dialog):
                           ("เช็คประกาศเองตอนเปิดเครื่อง และทุก 12 ชม. (ไม่มีงาน = ปิดตัวเอง)", self.startup)):
             ctk.CTkSwitch(self.body, text=text, variable=var, font=F(12), progress_color=TEAL_D,
                           command=self._save).pack(fill="x", padx=20, pady=4)
+        self.auto_send = tk.BooleanVar(value=st.get("autopilot_submit", False))
+        ctk.CTkSwitch(self.body, text="Full Auto: กดส่งฟอร์มให้ด้วย ไม่ต้องกด Submit เอง", variable=self.auto_send,
+                      font=F(12, "bold"), progress_color=PINK, command=self._full_auto).pack(fill="x", padx=20, pady=4)
+        self.note("Full Auto ส่งต่อเมื่อเช็คครบ: เป็นฟอร์มของรอบนี้ ดึงคลิปได้ครบทุกช่อง และทุกคำตอบเข้าช่องถูกต้อง "
+                  "มีเวลา 60 วินาทีให้กดหยุดก่อนส่ง ถ้ามีอะไรไม่ตรงจะไม่ส่งและเด้งบอก")
         self.note("ถ้าเปิดโปรแกรมค้างไว้ จะเช็คทุก 30 นาที • ถ้าเปิดสวิตช์เช็คประกาศ โปรแกรมจะเปิดตัวเองเงียบๆ "
                   "ตอนเปิดเครื่องและทุก 12 ชม. ดูประกาศ 5 นาที ถ้ายังไม่มีประกาศใหม่ก็ปิดตัวไป "
-                  "ถ้ามีและรอบจบแล้ว จะดึงคลิปและเปิดฟอร์มรอให้ (ไม่กดส่งให้)")
+                  "ถ้ามีและรอบจบแล้ว จะดึงคลิปและเปิดฟอร์มกรอกให้ (หรือส่งให้เลย ถ้าเปิด Full Auto)")
 
         # ---- updates
         self.section("อัปเดตโปรแกรม")
@@ -177,13 +182,26 @@ class SettingsDialog(_Dialog):
         self.protocol("WM_DELETE_WINDOW", self._close)
 
     # ------------------------------------------------------------
+    def _full_auto(self):
+        if self.auto_send.get():
+            self._save()
+            if not self.app.ask_full_auto(self):
+                self.auto_send.set(False)
+                return
+            self.auto.set(True)
+            self.auto_form.set(True)
+        self._save()
+
     def _save(self):
         st = self.app.settings
         old_auto = st.get("autopilot", False)
+        if not (self.auto.get() and self.auto_form.get()):
+            self.auto_send.set(False)  # it can't send a form it doesn't open
         st.update(tiktok_user=self.tt.get().strip().lstrip("@"),
                   browser=self.br_names.get(self.br.get(), "brave"),
                   share_ccv_browser=self.share.get(),
                   autopilot=self.auto.get(), autopilot_open_form=self.auto_form.get(),
+                  autopilot_submit=self.auto_send.get(),
                   check_updates=self.upd.get(), game_filter=self.gf.get(),
                   game_keywords=self.gk.get().strip() or vform.DEFAULT_GAME_KEYWORDS)
         if self.auto.get() and not old_auto:
@@ -292,7 +310,8 @@ class UpdateDialog(_Dialog):
                 updater.apply_and_restart(new)
                 self.after(0, self.app.destroy)
             except Exception as e:
-                self.after(0, lambda: (messagebox.showerror("อัปเดตไม่สำเร็จ", str(e), parent=self),
+                msg = str(e)
+                self.after(0, lambda: (messagebox.showerror("อัปเดตไม่สำเร็จ", msg, parent=self),
                                        self.go.configure(state="normal", text="อัปเดตเลย")))
         threading.Thread(target=work, daemon=True).start()
 

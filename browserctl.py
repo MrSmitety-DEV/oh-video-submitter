@@ -2,7 +2,7 @@
 
 Used for two things:
 * reading your TikTok profile page (scroll, collect the clip links), and
-* opening the Google Form and filling it in (you check it and press Submit yourself).
+* opening the Google Form and filling it in (gform.py), and sending it in Full Auto.
 
 The browser runs with its own profile folder, so you sign in to Google / TikTok there
 once and it stays signed in. A window opened for the form is left open for you; the
@@ -16,6 +16,8 @@ import threading
 import time
 import urllib.request
 from pathlib import Path
+
+import gform
 
 BROWSERS = {"brave": "Brave", "chrome": "Chrome", "msedge": "Edge"}
 WINDOW = (1400, 950)
@@ -95,7 +97,7 @@ class _Instance:
             except OSError:
                 pass
         args = [str(exe), f"--user-data-dir={profile}", "--remote-debugging-port=0",
-                "--no-first-run", "--no-default-browser-check",
+                "--no-first-run", "--no-default-browser-check", *gform.FLAGS,
                 f"--window-size={WINDOW[0]},{WINDOW[1]}", "about:blank"]
         args[1:1] = os.environ.get("VSUB_BROWSER_EXTRA_ARGS", "").split()  # testing hook
         flags = 0x08000000 if os.name == "nt" else 0  # no console window
@@ -172,6 +174,7 @@ class Browser:
     def __init__(self, profile_root, prefer="brave"):
         self.root = Path(profile_root)
         self.prefer = prefer if prefer in BROWSERS else "brave"
+        self.wait = 0  # seconds to wait for the other program's window (Autopilot sets this)
         self._inst = None
         self._lock = threading.Lock()
 
@@ -186,7 +189,8 @@ class Browser:
         """The running window if there is one, else start a new one."""
         if self._inst is None or not self._inst.alive():
             name, exe = self._pick()
-            self._inst = _Instance(exe, self.root / name)
+            with gform.my_turn(self.root / name, self.wait):
+                self._inst = _Instance(exe, self.root / name)
             self._started_here = True
         return self._inst
 
@@ -264,75 +268,28 @@ class Browser:
                 inst.close_tab(p)
 
     # ------------------------------------------------------------ Google Form
-    _READ_FORM = r"""(() => {
-      const d = window.FB_PUBLIC_LOAD_DATA_;
-      const edit = [...document.querySelectorAll('a[href*="edit2="]')].map(a => a.href)[0] || null;
-      if (!d) return {ready: false, edit, signin: /accounts\.google\.com/.test(location.href)};
-      const q = (d[1][1] || []).filter(i => i[4] && i[4][0]).map(i =>
-        [i[1] || '', i[4][0][0], i[3], (i[4][0][1] || []).map(o => o[0])]);
-      return {ready: true, edit, title: document.title, desc: d[1][0] || '', q,
-              editing: location.href.indexOf('edit2=') >= 0, url: location.href};
-    })()"""
-
-    _FILL = r"""((params) => {
-      let n = 0;
-      params.forEach(([eid, val]) => {
-        const box = [...document.querySelectorAll('[data-params]')].find(e =>
-          e.getAttribute('data-params').indexOf('[[' + eid + ',') >= 0);
-        if (!box) return;
-        const r = [...box.querySelectorAll('[role=radio]')].find(x => x.getAttribute('data-value') === val);
-        if (r) { if (r.getAttribute('aria-checked') !== 'true') r.click(); n++; return; }
-        const t = box.querySelector('textarea, input[type=text], input[type=url], input:not([type])');
-        if (t) {
-          const proto = t.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-          Object.getOwnPropertyDescriptor(proto, 'value').set.call(t, val);
-          t.dispatchEvent(new Event('input', {bubbles: true}));
-          t.dispatchEvent(new Event('change', {bubbles: true}));
-          n++;
-        }
-      });
-      return n;
-    })(%s)"""
-
-    def open_form(self, url, make_params, on_status=None, wait_login=300):
-        """Open the form in the browser and fill it in. If you already sent it, follow
-        'Edit your response' and fill that. The window stays open for you to Submit.
-        make_params(questions) -> (params, missed). Returns dict(n, missed, title, desc, editing)."""
-        import vform
-        say = on_status or (lambda m: None)
+    def open_form(self, url, make_params, on_status=None, wait_login=300, auto=None):
+        """Open the form in the browser and fill it in (see gform.run). With `auto` it also
+        sends it when every check passes. The window stays open while there is something for
+        you to look at; it closes when the form was sent or is not this round's form."""
         with self._lock:
             inst = self.instance()
             p = inst.tab()
+            keep = True
             try:
-                p.goto(url, wait=3)
-                info = None
-                t0 = time.time()
-                told = False
-                while time.time() - t0 < wait_login:
-                    info = p.js(self._READ_FORM) or {}
-                    if info.get("ready"):
-                        break
-                    if info.get("edit"):  # "You've already responded" → Edit your response
-                        say("ฟอร์มนี้ส่งไปแล้ว — เปิดหน้า Edit your response ให้")
-                        p.goto(info["edit"], wait=3)
-                        continue
-                    if not told:
-                        say("ล็อกอิน Google ในหน้าต่างเบราว์เซอร์ก่อน (บัญชีที่ใช้ส่งฟอร์ม) แล้วโปรแกรมจะกรอกต่อให้เอง")
-                        told = True
-                    time.sleep(2)
-                if not info or not info.get("ready"):
-                    raise RuntimeError("เปิดฟอร์มไม่ได้ (ยังไม่ได้ล็อกอิน Google หรือลิงก์ฟอร์มผิด)")
-                params, missed = make_params(info["q"])
-                if info.get("editing"):
-                    n = p.js(self._FILL % json.dumps([[k.split(".", 1)[1], v] for k, v in params],
-                                                     ensure_ascii=False)) or 0
-                else:
-                    p.goto(vform.prefill_url(info["url"], params), wait=2)
-                    n = len(params)
-                return {"n": n, "missed": missed, "title": info.get("title", ""),
-                        "desc": info.get("desc", ""), "editing": bool(info.get("editing"))}
+                res = gform.run(p, url, make_params, on_status, wait_login, auto)
+                keep = res["state"] in ("filled", "held", "unknown")
+                return res
             finally:
-                p.close()  # the window stays open for you
+                others = [t for t in inst._tabs() if t.get("id") != p.target
+                          and t.get("url") not in ("about:blank", "")] if not keep else []
+                if keep:
+                    p.close()
+                elif others:
+                    inst.close_tab(p)
+                else:
+                    p.close()
+                    inst.quit()
 
 
 def tiktok_time(post_id):
